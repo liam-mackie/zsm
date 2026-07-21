@@ -1,5 +1,4 @@
-use crate::domain::DisplayItem;
-use std::collections::HashMap;
+use crate::domain::{Directory, DisplayItem};
 
 use super::{DirectoryStore, SessionStore};
 
@@ -13,19 +12,10 @@ impl DisplayList {
         separator: &str,
     ) -> Vec<DisplayItem> {
         let mut items = Vec::new();
-
-        let session_name_to_dir: HashMap<&str, &str> = directories
-            .directories()
-            .iter()
-            .map(|d| (d.session_name.as_str(), d.path.as_str()))
-            .collect();
+        let dirs = directories.directories();
 
         for session in sessions.sessions() {
-            let directory = find_matching_directory(
-                &session.name,
-                &session_name_to_dir,
-                separator,
-            );
+            let directory = find_matching_directory(&session.name, dirs, separator);
 
             items.push(DisplayItem::ExistingSession {
                 name: session.name.clone(),
@@ -54,22 +44,38 @@ impl DisplayList {
     }
 }
 
+// Truncating names to fit zellij's socket budget can collapse two distinct
+// directories onto the same session name (a project root and a same-named folder
+// nested inside it). Prefer the shallowest path: a bare basename belongs to the
+// top-level directory, not a nested namesake. Tie-breaks make it independent of
+// zoxide's ordering.
 fn find_matching_directory<'a>(
     session_name: &str,
-    name_to_dir: &HashMap<&str, &'a str>,
+    directories: &'a [Directory],
     separator: &str,
 ) -> Option<&'a str> {
-    if let Some(&path) = name_to_dir.get(session_name) {
-        return Some(path);
+    let exact = directories.iter().filter(|d| d.session_name == session_name);
+    if let Some(dir) = shallowest(exact) {
+        return Some(dir.path.as_str());
     }
 
-    for (&dir_name, &path) in name_to_dir {
-        if is_incremented_version(session_name, dir_name, separator) {
-            return Some(path);
-        }
-    }
+    let incremented = directories
+        .iter()
+        .filter(|d| is_incremented_version(session_name, &d.session_name, separator));
+    shallowest(incremented).map(|d| d.path.as_str())
+}
 
-    None
+fn shallowest<'a>(dirs: impl Iterator<Item = &'a Directory>) -> Option<&'a Directory> {
+    dirs.min_by(|a, b| {
+        path_depth(&a.path)
+            .cmp(&path_depth(&b.path))
+            .then_with(|| a.path.len().cmp(&b.path.len()))
+            .then_with(|| a.path.cmp(&b.path))
+    })
+}
+
+fn path_depth(path: &str) -> usize {
+    path.split('/').filter(|s| !s.is_empty()).count()
 }
 
 fn is_incremented_version(session_name: &str, base_name: &str, separator: &str) -> bool {
@@ -212,6 +218,54 @@ mod tests {
             assert_eq!(directory.as_deref(), Some("/home/user/project"));
         } else {
             panic!("Expected ExistingSession");
+        }
+    }
+
+    #[test]
+    fn colliding_truncated_names_match_shallowest_directory() {
+        // The 22-char basename overruns the 21-char budget, so root and nested
+        // both truncate to the same name; the session must still resolve to root.
+        let root = "/Users/liammackie/g/octopus-argocd-gateway";
+        let nested = "/Users/liammackie/g/octopus-argocd-gateway/charts/octopus-argocd-gateway";
+        let gen = SessionNameGenerator::new(".".to_string(), vec![], 21);
+
+        for (root_rank, nested_rank) in [(100.0, 50.0), (50.0, 100.0)] {
+            let (mut sessions, mut directories) = setup_stores();
+            directories.update(
+                vec![
+                    Directory {
+                        path: root.to_string(),
+                        ranking: root_rank,
+                        session_name: String::new(),
+                    },
+                    Directory {
+                        path: nested.to_string(),
+                        ranking: nested_rank,
+                        session_name: String::new(),
+                    },
+                ],
+                &gen,
+            );
+            let names: Vec<&str> = directories
+                .directories()
+                .iter()
+                .map(|d| d.session_name.as_str())
+                .collect();
+            assert_eq!(names[0], names[1], "expected a name collision to test against");
+
+            let session_name = names[0].to_string();
+            sessions.update(vec![zellij_tile::prelude::SessionInfo {
+                name: session_name,
+                is_current_session: false,
+                ..Default::default()
+            }]);
+
+            let items = DisplayList::build(&sessions, &directories, false, ".");
+            let matched = items.iter().find_map(|i| match i {
+                DisplayItem::ExistingSession { directory, .. } => Some(directory.as_deref()),
+                _ => None,
+            });
+            assert_eq!(matched, Some(Some(root)));
         }
     }
 

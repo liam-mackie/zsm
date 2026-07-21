@@ -24,6 +24,7 @@ impl ZellijPlugin for AppState {
             EventType::Key,
             EventType::RunCommandResult,
             EventType::PermissionRequestResult,
+            EventType::Visible,
         ]);
     }
 
@@ -37,8 +38,15 @@ impl ZellijPlugin for AppState {
             Event::PermissionRequestResult(status) => {
                 match status {
                     PermissionStatus::Granted => {
+                        self.mark_permissions_granted();
                         fetch_zoxide_directories();
                         probe_socket_dir();
+                        // A new session's server starts with an empty peer-session
+                        // cache, so its periodic SessionUpdate only carries the
+                        // current session until a machine-wide scan runs. Without
+                        // this, other sessions appear only after switching through
+                        // another manager.
+                        refresh_session_list(self);
                     }
                     PermissionStatus::Denied => {
                         self.set_error("Permissions denied".to_string());
@@ -46,6 +54,9 @@ impl ZellijPlugin for AppState {
                 }
                 true
             }
+            // Re-scan whenever the plugin is surfaced: a resident instance would
+            // otherwise show a stale list built when it last loaded.
+            Event::Visible(true) if self.permissions_granted() => refresh_session_list(self),
             Event::SessionUpdate(infos, resurrectable) => {
                 self.update_sessions(infos);
                 self.update_resurrectable(resurrectable);
@@ -101,6 +112,17 @@ impl ZellijPlugin for AppState {
 
     fn render(&mut self, rows: usize, cols: usize) {
         ui::render(self, rows, cols);
+    }
+}
+
+fn refresh_session_list(state: &mut AppState) -> bool {
+    match get_session_list() {
+        Ok(snapshot) => {
+            state.update_sessions(snapshot.live_sessions);
+            state.update_resurrectable(snapshot.resurrectable_sessions);
+            true
+        }
+        Err(_) => false,
     }
 }
 

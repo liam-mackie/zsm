@@ -28,6 +28,7 @@ pub struct AppState {
     layouts: Vec<LayoutInfo>,
     request_ids: Vec<String>,
     name_budget: usize,
+    permissions_granted: bool,
 }
 
 impl Default for AppState {
@@ -44,6 +45,7 @@ impl Default for AppState {
             layouts: Vec::new(),
             request_ids: Vec::new(),
             name_budget: FALLBACK_NAME_BUDGET,
+            permissions_granted: false,
         }
     }
 }
@@ -486,6 +488,14 @@ impl AppState {
 
     pub fn set_colors(&mut self, colors: Palette) {
         self.colors = Some(colors);
+    }
+
+    pub fn mark_permissions_granted(&mut self) {
+        self.permissions_granted = true;
+    }
+
+    pub fn permissions_granted(&self) -> bool {
+        self.permissions_granted
     }
 
     // ─── Main screen accessors ──────────────────────────────────────────────
