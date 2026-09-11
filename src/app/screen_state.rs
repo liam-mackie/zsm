@@ -144,6 +144,7 @@ mod tests {
             name: name.to_string(),
             directory: None,
             is_current: false,
+            is_active: false,
         }
     }
 
