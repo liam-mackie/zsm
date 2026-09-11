@@ -122,7 +122,12 @@ fn refresh_session_list(state: &mut AppState) -> bool {
             state.update_resurrectable(snapshot.resurrectable_sessions);
             true
         }
-        Err(_) => false,
+        Err(e) => {
+            // Otherwise a failed scan looks identical to "no other sessions
+            // exist" -- the list quietly stays on whatever it last had.
+            state.set_error(format!("Failed to read session list: {}", e));
+            true
+        }
     }
 }
 

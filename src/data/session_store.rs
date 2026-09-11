@@ -26,6 +26,7 @@ impl SessionStore {
             .map(|info| Session {
                 name: info.name,
                 is_current: info.is_current_session,
+                is_active: info.connected_clients > 0,
             })
             .collect();
         let fresh_names: HashSet<String> = fresh.iter().map(|s| s.name.clone()).collect();
@@ -151,6 +152,19 @@ mod tests {
         }
     }
 
+    fn make_session_info_with_clients(
+        name: &str,
+        is_current: bool,
+        connected_clients: usize,
+    ) -> SessionInfo {
+        SessionInfo {
+            name: name.to_string(),
+            is_current_session: is_current,
+            connected_clients,
+            ..Default::default()
+        }
+    }
+
     #[test]
     fn generate_incremented_returns_base_when_available() {
         let store = SessionStore::default();
@@ -163,6 +177,7 @@ mod tests {
             sessions: vec![Session {
                 name: "project".to_string(),
                 is_current: false,
+                is_active: false,
             }],
             ..Default::default()
         };
@@ -176,10 +191,12 @@ mod tests {
                 Session {
                     name: "project".to_string(),
                     is_current: false,
+                    is_active: false,
                 },
                 Session {
                     name: "project.2".to_string(),
                     is_current: false,
+                    is_active: false,
                 },
             ],
             ..Default::default()
@@ -207,6 +224,33 @@ mod tests {
         assert_eq!(store.sessions()[0].name, "session2");
         assert!(store.sessions()[0].is_current);
         assert_eq!(store.sessions()[1].name, "session1");
+    }
+
+    #[test]
+    fn update_marks_session_active_when_clients_connected() {
+        let mut store = SessionStore::default();
+        store.update(vec![
+            make_session_info_with_clients("attached", false, 1),
+            make_session_info_with_clients("idle", false, 0),
+        ]);
+        let attached = store.sessions().iter().find(|s| s.name == "attached").unwrap();
+        let idle = store.sessions().iter().find(|s| s.name == "idle").unwrap();
+        assert!(attached.is_active);
+        assert!(!idle.is_active);
+    }
+
+    #[test]
+    fn ghost_session_retains_last_known_active_state() {
+        let mut store = SessionStore::default();
+        store.update(vec![
+            make_session_info("current", true),
+            make_session_info_with_clients("attached", false, 1),
+        ]);
+        // "attached" flaps out of one update but should still read as active
+        // while it's held in the grace window.
+        store.update(vec![make_session_info("current", true)]);
+        let ghost = store.sessions().iter().find(|s| s.name == "attached").unwrap();
+        assert!(ghost.is_active);
     }
 
     #[test]

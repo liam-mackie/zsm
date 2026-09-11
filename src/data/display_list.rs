@@ -21,6 +21,7 @@ impl DisplayList {
                 name: session.name.clone(),
                 directory: directory.map(|s| s.to_string()),
                 is_current: session.is_current,
+                is_active: session.is_active,
             });
         }
 
@@ -164,6 +165,19 @@ mod tests {
         let items = DisplayList::build(&sessions, &directories, false, ".");
         assert_eq!(items.len(), 2);
         assert!(matches!(&items[0], DisplayItem::ExistingSession { name, is_current, .. } if name == "session1" && *is_current));
+    }
+
+    #[test]
+    fn build_marks_session_active_from_connected_clients() {
+        let (mut sessions, directories) = setup_stores();
+        sessions.update(vec![zellij_tile::prelude::SessionInfo {
+            name: "attached".to_string(),
+            is_current_session: false,
+            connected_clients: 2,
+            ..Default::default()
+        }]);
+        let items = DisplayList::build(&sessions, &directories, false, ".");
+        assert!(matches!(&items[0], DisplayItem::ExistingSession { is_active: true, .. }));
     }
 
     #[test]

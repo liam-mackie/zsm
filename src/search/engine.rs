@@ -177,6 +177,7 @@ mod tests {
             name: name.to_string(),
             directory: None,
             is_current: false,
+            is_active: false,
         }
     }
 
@@ -287,6 +288,7 @@ mod tests {
             name: "current-session".to_string(),
             directory: None,
             is_current: true,
+            is_active: false,
         };
         let items = vec![current, make_session("other-session")];
         engine.add_char('s', &items);
@@ -305,6 +307,7 @@ mod tests {
             name: "current-session".to_string(),
             directory: None,
             is_current: true,
+            is_active: false,
         };
         let items = vec![current];
         engine.add_char('c', &items);
@@ -318,6 +321,7 @@ mod tests {
             name: "current-web".to_string(),
             directory: None,
             is_current: true,
+            is_active: false,
         };
         let other = make_session("api-server");
         // Both match 'e' — current at 0, other at 1. Auto-selects 1 (first non-current).
